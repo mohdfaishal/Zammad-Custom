@@ -13,12 +13,10 @@ x-shared:
       POSTGRESQL_DB_CREATE:
       REDIS_URL: ${REDIS_URL:-redis://zammad-redis:6379}
       S3_URL:
-      # Backup settings
       BACKUP_DIR: "${BACKUP_DIR:-/var/tmp/zammad}"
       BACKUP_TIME: "${BACKUP_TIME:-03:00}"
       HOLD_DAYS: "${HOLD_DAYS:-10}"
       TZ: "${TZ:-Europe/Berlin}"
-      # Allow passing in these variables via .env:
       AUTOWIZARD_JSON:
       AUTOWIZARD_RELATIVE_PATH:
       ELASTICSEARCH_ENABLED:
@@ -40,14 +38,9 @@ x-shared:
       ZAMMAD_PROCESS_SESSIONS_JOBS_WORKERS:
       ZAMMAD_PROCESS_SCHEDULED_JOBS_WORKERS:
       ZAMMAD_PROCESS_DELAYED_JOBS_WORKERS:
-      # ZAMMAD_SESSION_JOBS_CONCURRENT is deprecated, please use ZAMMAD_PROCESS_SESSIONS_JOBS_WORKERS instead.
       ZAMMAD_SESSION_JOBS_CONCURRENT:
-      # Variables used by ngingx-proxy container for reverse proxy creations
-      # for docs refer to https://github.com/nginx-proxy/nginx-proxy
       VIRTUAL_HOST:
       VIRTUAL_PORT:
-      # Variables used by acme-companion for retrieval of LetsEncrypt certificate
-      # for docs refer to https://github.com/nginx-proxy/acme-companion
       LETSENCRYPT_HOST:
       LETSENCRYPT_EMAIL:
 
@@ -59,6 +52,8 @@ x-shared:
       - zammad-memcached
       - zammad-postgresql
       - zammad-redis
+    networks:
+      - zammad-net
 
 services:
   zammad-backup:
@@ -68,6 +63,8 @@ services:
       - zammad-backup:/var/tmp/zammad
       - zammad-storage:/opt/zammad/storage:ro
     user: 0:0
+    networks:
+      - zammad-net
 
   zammad-elasticsearch:
     image: elasticsearch:${ELASTICSEARCH_VERSION:-8.19.2}
@@ -78,6 +75,8 @@ services:
       discovery.type: single-node
       xpack.security.enabled: 'false'
       ES_JAVA_OPTS: ${ELASTICSEARCH_JAVA_OPTS:--Xms1g -Xmx1g}
+    networks:
+      - zammad-net
 
   zammad-init:
     <<: *zammad-service
@@ -86,11 +85,15 @@ services:
       - zammad-postgresql
     restart: on-failure
     user: 0:0
+    networks:
+      - zammad-net
 
   zammad-memcached:
     command: memcached -m 256M
     image: memcached:${MEMCACHE_VERSION:-1.6.39-alpine}
     restart: ${RESTART:-always}
+    networks:
+      - zammad-net
 
   zammad-nginx:
     <<: *zammad-service
@@ -103,8 +106,9 @@ services:
       - zammad-railsserver
       - zammad-websocket
     volumes:
-      # 👇 mount your custom nginx config here
       - ./nginx/zammad.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      - zammad-net
 
   zammad-postgresql:
     environment:
@@ -115,28 +119,38 @@ services:
     restart: ${RESTART:-always}
     volumes:
       - postgresql-data:/var/lib/postgresql/data
+    networks:
+      - zammad-net
 
   zammad-railsserver:
     <<: *zammad-service
     command: ["zammad-railsserver"]
     expose:
       - "3000"
+    networks:
+      - zammad-net
 
   zammad-redis:
     image: redis:6-alpine
     restart: ${RESTART:-always}
     volumes:
       - redis-data:/data
+    networks:
+      - zammad-net
 
   zammad-scheduler:
     <<: *zammad-service
     command: ["zammad-scheduler"]
+    networks:
+      - zammad-net
 
   zammad-websocket:
     <<: *zammad-service
     command: ["zammad-websocket"]
     ports:
       - "6042:6042"
+    networks:
+      - zammad-net
 
 volumes:
   elasticsearch-data:
@@ -149,3 +163,7 @@ volumes:
     driver: local
   zammad-storage:
     driver: local
+
+networks:
+  zammad-net:
+    driver: bridge
